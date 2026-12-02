@@ -11,7 +11,7 @@ import { supplierRouter } from '../../src/suppliers/router';
 import { RedisSupplierSimulation } from '../../src/suppliers/simulation';
 import { createActivities } from '../../src/temporal/activities';
 import { FailureType } from '../../src/temporal/shared';
-import { silentLogger, testRedis, uniqueCity } from '../helpers';
+import { silentLogger, silentTemporalLogger, testRedis, uniqueCity } from '../helpers';
 
 describe('activities', () => {
   let redis: Redis;
@@ -42,7 +42,7 @@ describe('activities', () => {
 
   const activities = (timeoutMs = 1000) =>
     createActivities({ supplierBaseUrl: baseUrl, supplierTimeoutMs: timeoutMs, store: new RedisHotelStore(redis, 60) });
-  const env = () => new MockActivityEnvironment({ attempt: 1 });
+  const env = () => new MockActivityEnvironment({ attempt: 1 }, { logger: silentTemporalLogger });
 
   async function failureOf(promise: Promise<unknown>): Promise<ApplicationFailure> {
     try {

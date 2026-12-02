@@ -8,13 +8,14 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ApplicationFailure, WorkflowFailedError } from '@temporalio/client';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
-import { Runtime, DefaultLogger, Worker } from '@temporalio/worker';
+import { Runtime, Worker } from '@temporalio/worker';
 import { SupplierHotel, SupplierName } from '../../src/domain/hotel';
 import type { HotelActivities } from '../../src/temporal/activities';
 import { CacheOffersInput, FailureType, FetchSupplierInput, HotelOffersResult, WORKFLOW_TYPE } from '../../src/temporal/shared';
 import type { hotelOffersWorkflow } from '../../src/temporal/workflows';
+import { silentTemporalLogger } from '../helpers';
 
-Runtime.install({ logger: new DefaultLogger('WARN') });
+Runtime.install({ logger: silentTemporalLogger });
 
 const hotel = (name: string, price: number, commissionPct = 10): SupplierHotel => ({
   hotelId: name,
