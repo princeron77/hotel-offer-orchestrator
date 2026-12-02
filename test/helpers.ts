@@ -5,7 +5,8 @@ import pino from 'pino';
 export const TEST_REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/15';
 
 export function testRedis(): Redis {
-  return new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: false });
+  // why: no reconnect loop, so a missing Redis fails the tests at once instead of hanging them.
+  return new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: 0, retryStrategy: () => null });
 }
 
 export const silentLogger = pino({ level: 'silent' });
