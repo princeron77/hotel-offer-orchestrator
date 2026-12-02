@@ -40,7 +40,7 @@ export function hotelKey(name: string): string {
 }
 
 /** The name we show: the winning supplier's spelling, with whitespace tidied. */
-export function displayName(name: string): string {
+function displayName(name: string): string {
   return name.normalize('NFKC').trim().replace(/\s+/g, ' ');
 }
 

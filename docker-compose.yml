@@ -14,7 +14,6 @@ x-app-env: &app-env
 services:
   redis:
     image: redis:7.4-alpine
-    ports: ["6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -25,7 +24,8 @@ services:
   temporal:
     image: temporalio/temporal:1.9.1
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--log-level", "warn"]
-    ports: ["7233:7233", "8233:8233"]
+    # Only the Web UI is published; the API and workers reach the gRPC port inside the network.
+    ports: ["8233:8233"]
 
   api:
     build: { context: ., target: runtime }

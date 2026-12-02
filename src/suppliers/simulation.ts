@@ -11,7 +11,7 @@ export interface SupplierMode {
   latencyMs: number;
 }
 
-export const NORMAL_MODE: SupplierMode = { status: 'up', latencyMs: 0 };
+const NORMAL_MODE: SupplierMode = { status: 'up', latencyMs: 0 };
 export const MAX_SIMULATED_LATENCY_MS = 30_000;
 
 export interface SupplierSimulation {
