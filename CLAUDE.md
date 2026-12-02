@@ -22,5 +22,6 @@ supplier calls.
   e2e tests need the full Docker Compose stack.
 
 ## Commands
-- `docker compose up --build` — whole stack + tests once
+- `docker compose up --build` — the system (Redis, Temporal, API, 2 workers)
+- `docker compose run --rm --build test` / `docker compose run --rm postman` — tests / Postman collection
 - `npm run build && npm test` — unit + integration (needs `REDIS_URL`)

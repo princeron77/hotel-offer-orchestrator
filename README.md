@@ -80,13 +80,25 @@ This starts:
 | `temporal` | Temporal dev server, with the Web UI | UI on **http://localhost:8233** |
 | `api` | Express API + the two mock suppliers | **http://localhost:3000** |
 | `worker` ×2 | Temporal workers (run the workflow and activities) | – |
-| `test` | runs unit, integration and end-to-end tests once, then exits | – |
-| `postman` | runs the Postman collection with newman once the tests pass | – |
 
-Look for `test-1 | ℹ fail 0` and the newman summary table with `failed 0`. The API, workers,
-Redis and Temporal keep running. Stop everything with `docker compose down`.
+Every service waits for what it needs to be **healthy** before it starts (Redis → Temporal →
+API → workers). Check with `docker compose ps`, then:
 
-To get only the test result as an exit code: `docker compose run --rm --build test`.
+```bash
+curl http://localhost:3000/health
+curl "http://localhost:3000/api/hotels?city=delhi"
+```
+
+Stop everything with `docker compose down`.
+
+### Health checks
+
+| What | Check | Used by |
+|---|---|---|
+| Redis | `redis-cli ping` | Docker healthcheck |
+| Temporal | `temporal operator cluster health` | Docker healthcheck |
+| API process | `GET /health/live` | Docker healthcheck (restarts the API if it hangs) |
+| Suppliers A and B, Redis, Temporal | `GET /health` | you, a load balancer or monitoring; see [below](#get-health) |
 
 ## API
 
@@ -198,7 +210,8 @@ and run the collection (Runner) in order. `baseUrl` defaults to `http://localhos
 | 3. Hotels | delhi with overlaps (checks each winner), price range, max only, mumbai, **city with no results**, two validation errors |
 | 4. Supplier outage (optional) | **Supplier B down** → degraded health and A-only results, both down → 503, restore |
 
-17 requests, 46 assertions. `docker compose up` runs the collection automatically with newman.
+17 requests, 46 assertions. To run it from the command line instead, with the stack up:
+`docker compose run --rm postman` (newman in a container, nothing to install).
 
 ## How it works
 
@@ -255,9 +268,12 @@ More on the choices and trade-offs: [DESIGN.md](DESIGN.md).
 | `test/e2e` | the Compose stack | the real workflow on the real Temporal server with fake activities (parallel calls, retries, one or both suppliers down, cache down), and the whole system over HTTP |
 
 ```bash
-docker compose run --rm --build test           # everything, against the stack
-npm ci && npm run build && npm test             # unit + integration, needs a Redis on localhost:6379
+docker compose run --rm --build test           # everything; starts the stack it needs first
+npm ci && npm run build && npm test             # unit + integration only, needs a Redis on localhost:6379
 ```
+
+The `test` and `postman` services belong to the `test` profile, so `docker compose up` never
+starts them; they run only when you ask for them.
 
 ## Configuration
 
@@ -282,7 +298,7 @@ public Redis and Temporal images. Docker Compose builds and runs the whole syste
 
 ```bash
 docker compose build                          # build the application image
-docker compose up -d redis temporal api worker   # run the system in the background
+docker compose up -d                          # run the system in the background
 docker compose ps                             # api should be "healthy"
 curl http://localhost:3000/health
 docker compose down                           # stop
@@ -303,11 +319,11 @@ docker run -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-
 ```bash
 git clone https://github.com/princeron77/hotel-offer-orchestrator.git
 cd hotel-offer-orchestrator
-docker compose up -d --build api worker      # API, workers, Redis and Temporal
+docker compose up -d --build                 # API, workers, Redis and Temporal
 curl http://<host>:3000/health
 ```
 Open port 3000 in the firewall or security group. Logs: `docker compose logs -f api worker`.
-Update: `git pull && docker compose up -d --build api worker`.
+Update: `git pull && docker compose up -d --build`.
 
 **For production**, the same image runs the API (`node dist/src/main.api.js`) and the worker
 (`node dist/src/main.worker.js`), configured only through environment variables:

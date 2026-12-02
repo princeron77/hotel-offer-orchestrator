@@ -26,6 +26,11 @@ services:
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--log-level", "warn"]
     # Only the Web UI is published; the API and workers reach the gRPC port inside the network.
     ports: ["8233:8233"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
 
   api:
     build: { context: ., target: runtime }
@@ -36,7 +41,7 @@ services:
     ports: ["3000:3000"]
     depends_on:
       redis: { condition: service_healthy }
-      temporal: { condition: service_started }
+      temporal: { condition: service_healthy }
     healthcheck:
       # /health/live, not /health: a supplier outage must not make Docker restart the API.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -52,16 +57,19 @@ services:
     environment: *app-env
     depends_on:
       redis: { condition: service_healthy }
-      temporal: { condition: service_started }
+      temporal: { condition: service_healthy }
       api: { condition: service_healthy }
     # why: two workers, to show the work is shared through the task queue, not pinned to one process.
     deploy:
       replicas: 2
     restart: unless-stopped
 
-  # Runs unit, integration and end-to-end tests once against the running stack, then exits.
-  # Exit code: docker compose run --rm --build test
+  # ---- Verification only (profile "test"): not started by `docker compose up`. ----
+
+  # Unit, integration and end-to-end tests against the running stack:
+  #   docker compose run --rm --build test
   test:
+    profiles: ["test"]
     build: { context: ., target: test }
     environment:
       TEST_REDIS_URL: redis://redis:6379/15
@@ -73,11 +81,14 @@ services:
       worker: { condition: service_started }
     restart: "no"
 
-  # Runs the Postman collection with newman after the tests pass, so the collection is checked too.
+  # The Postman collection, run headless with newman:
+  #   docker compose run --rm postman
   postman:
+    profiles: ["test"]
     image: postman/newman:6-alpine
     command: ["run", "/etc/newman/hotel-offer-orchestrator.postman_collection.json", "--env-var", "baseUrl=http://api:3000"]
     volumes: ["./postman:/etc/newman:ro"]
     depends_on:
-      test: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+      worker: { condition: service_started }
     restart: "no"
