@@ -33,7 +33,7 @@ export class TemporalHotelSearch implements HotelSearch {
         workflowExecutionTimeout: this.options.timeoutMs,
       });
     } catch (error) {
-      throw new HttpError(503, 'ORCHESTRATOR_UNAVAILABLE', `Could not start the search: ${(error as Error).message}`);
+      throw new HttpError(503, 'ORCHESTRATOR_UNAVAILABLE', 'The search service is unavailable, try again shortly', error);
     }
 
     try {
@@ -41,13 +41,13 @@ export class TemporalHotelSearch implements HotelSearch {
     } catch (error) {
       if (error instanceof WorkflowFailedError) {
         if (error.cause instanceof ApplicationFailure && error.cause.type === FailureType.AllSuppliersUnavailable) {
-          throw new HttpError(503, 'SUPPLIERS_UNAVAILABLE', 'No hotel supplier is available right now, try again shortly');
+          throw new HttpError(503, 'SUPPLIERS_UNAVAILABLE', 'No hotel supplier is available right now, try again shortly', error);
         }
         if (error.cause instanceof TimeoutFailure) {
-          throw new HttpError(504, 'SEARCH_TIMEOUT', `The search did not finish within ${this.options.timeoutMs} ms`);
+          throw new HttpError(504, 'SEARCH_TIMEOUT', `The search did not finish within ${this.options.timeoutMs} ms`, error);
         }
       }
-      throw new HttpError(502, 'SEARCH_FAILED', `The search failed: ${(error as Error).message}`);
+      throw new HttpError(502, 'SEARCH_FAILED', 'The search failed', error);
     }
   }
 }

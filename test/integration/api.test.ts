@@ -235,6 +235,17 @@ describe('HTTP API', () => {
       assert.deepEqual(res.body, { supplier: 'Supplier B', code: 'B', status: 'down', latencyMs: 0 });
     });
 
+    it('answers 413 PAYLOAD_TOO_LARGE for an oversized body, not 500', async () => {
+      const res = await request(server).put('/admin/suppliers/B').send({ status: 'down', pad: 'x'.repeat(20_000) }).expect(413);
+      assert.equal(res.body.error, 'PAYLOAD_TOO_LARGE');
+    });
+
+    it('does not leak the cause of a 5xx to the client', async () => {
+      search.error = new HttpError(503, 'ORCHESTRATOR_UNAVAILABLE', 'The search service is unavailable', new Error('connect ECONNREFUSED 10.0.0.7:7233'));
+      const res = await request(server).get('/api/hotels?city=delhi').expect(503);
+      assert.doesNotMatch(JSON.stringify(res.body), /ECONNREFUSED|10\.0\.0\.7/);
+    });
+
     it('unknown routes answer 404 in the error format', async () => {
       const res = await request(server).get('/nope').expect(404);
       assert.equal(res.body.error, 'NOT_FOUND');

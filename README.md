@@ -48,7 +48,7 @@ sequenceDiagram
     participant S as Suppliers A and B
     participant R as Redis
     C->>A: GET /api/hotels?city=delhi
-    A->>T: start hotelOffersWorkflow (id hotel-offers-delhi)
+    A->>T: start hotelOffersWorkflow (id hotel-offers:delhi)
     T->>W: workflow task
     par Supplier A
         W->>S: GET /supplierA/hotels?city=delhi
@@ -76,8 +76,8 @@ This starts:
 
 | Service | What | Port |
 |---|---|---|
-| `redis` | Redis 7.4 | 6379 |
-| `temporal` | Temporal dev server, with the Web UI | 7233, UI on **http://localhost:8233** |
+| `redis` | Redis 7.4 | internal only |
+| `temporal` | Temporal dev server, with the Web UI | UI on **http://localhost:8233** |
 | `api` | Express API + the two mock suppliers | **http://localhost:3000** |
 | `worker` ×2 | Temporal workers (run the workflow and activities) | – |
 | `test` | runs unit, integration and end-to-end tests once, then exits | – |
@@ -228,14 +228,15 @@ supplier name decides, so the result never depends on which supplier answered fi
 | `hotels:{delhi}:offers` | hash | hotel key → offer JSON |
 | `hotels:{delhi}:meta` | string | when it was fetched, which suppliers failed |
 
-- Written in one `MULTI` with **one absolute expiry** for all three keys (default 5 minutes).
+- Written in one `MULTI` with **one absolute expiry** for all three keys: 5 minutes by default,
+  30 seconds when a supplier was missing, so its hotels come back soon after it recovers.
 - The price filter is **one Lua script**: `ZRANGE … BYSCORE` then `HMGET`, in a single atomic
   round trip, already sorted by price.
 - The `meta` key tells "not cached" (run the workflow) apart from "cached, nothing in range" (`[]`).
 - The `{city}` hash tag keeps a city's keys in one slot, which a multi-key script needs on Redis
   Cluster.
 
-**Concurrency.** The workflow ID is per city (`hotel-offers-delhi`) with the `USE_EXISTING`
+**Concurrency.** The workflow ID is per city (`hotel-offers:delhi`) with the `USE_EXISTING`
 conflict policy, so concurrent searches for the same city join the run in progress instead of
 calling the suppliers again.
 
@@ -255,7 +256,7 @@ More on the choices and trade-offs: [DESIGN.md](DESIGN.md).
 
 ```bash
 docker compose run --rm --build test           # everything, against the stack
-npm ci && npm run build && npm test             # unit + integration, needs Redis on localhost:6379
+npm ci && npm run build && npm test             # unit + integration, needs a Redis on localhost:6379
 ```
 
 ## Configuration

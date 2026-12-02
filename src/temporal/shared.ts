@@ -42,5 +42,7 @@ export interface CacheOffersInput {
  * same city join the run already in progress instead of calling the suppliers again.
  */
 export function workflowIdFor(city: string): string {
-  return `hotel-offers-${city.replace(/\s+/g, '-')}`;
+  // why: the city as is. Replacing spaces would map "new delhi" and "new-delhi" to one id, and a
+  // search for one would join the other's run and return the wrong city's hotels.
+  return `hotel-offers:${city}`;
 }

@@ -16,7 +16,10 @@ async function main(): Promise<void> {
   Runtime.install({
     logger: new DefaultLogger(['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR'].includes(level) ? level : 'INFO', (entry) => {
       const method = entry.level === 'TRACE' ? 'trace' : (entry.level.toLowerCase() as 'debug' | 'info' | 'warn' | 'error');
-      logger[method](entry.meta ?? {}, entry.message);
+      // why: the SDK puts errors under `error`; pino only serialises Error objects under `err`,
+      // so without the rename the message and stack would be logged as {}.
+      const { error, ...meta } = entry.meta ?? {};
+      logger[method](error === undefined ? meta : { ...meta, err: error }, entry.message);
     }),
   });
 

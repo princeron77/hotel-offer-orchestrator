@@ -60,6 +60,8 @@ export class RedisHotelStore implements HotelStore {
   constructor(
     private readonly redis: Redis,
     private readonly ttlSeconds: number,
+    /** TTL when a supplier was missing, so a recovered supplier shows up again quickly. */
+    private readonly partialTtlSeconds = Math.min(30, ttlSeconds),
   ) {
     redis.defineCommand('hotelsFindByPrice', { numberOfKeys: 3, lua: FIND_BY_PRICE_LUA });
     const command = (redis as unknown as Record<string, FindByPrice>).hotelsFindByPrice;
@@ -76,7 +78,8 @@ export class RedisHotelStore implements HotelStore {
     const keys = RedisHotelStore.keys(city);
     // why: one absolute expiry for all three keys. A Lua script sees a single, frozen clock, so a
     // reader gets either the whole entry or a miss, never meta without its offers.
-    const expireAt = Date.now() + this.ttlSeconds * 1000;
+    const ttl = meta.failedSuppliers.length > 0 ? this.partialTtlSeconds : this.ttlSeconds;
+    const expireAt = Date.now() + ttl * 1000;
     const tx = this.redis.multi().del(keys.prices, keys.offers);
     if (offers.length > 0) {
       tx.hset(keys.offers, Object.fromEntries(offers.map((o) => [hotelKey(o.name), JSON.stringify(o)])));

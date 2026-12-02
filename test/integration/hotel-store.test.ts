@@ -83,6 +83,13 @@ describe('RedisHotelStore', () => {
     assert.ok(Object.values(keys).every((k) => k.includes(`{${city}}`)));
   });
 
+  it('keeps a partial result (a supplier failed) for the shorter TTL', async () => {
+    const city = uniqueCity('partial');
+    await new RedisHotelStore(redis, 300, 30).save(city, offers, { ...meta, failedSuppliers: ['Supplier B'] });
+    const ttl = await redis.pttl(RedisHotelStore.keys(city).meta);
+    assert.ok(ttl > 0 && ttl <= 30_000, `ttl was ${ttl} ms`);
+  });
+
   it('expires the whole entry after the TTL', async () => {
     const shortLived = new RedisHotelStore(redis, 1);
     const city = uniqueCity('expire');

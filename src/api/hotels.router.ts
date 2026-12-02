@@ -50,7 +50,7 @@ async function findInRedis(store: HotelStore, city: string, range: Parameters<Ho
   try {
     return await store.findByPrice(city, range);
   } catch (error) {
-    throw new HttpError(503, 'CACHE_UNAVAILABLE', `Price filtering is unavailable: ${(error as Error).message}`);
+    throw new HttpError(503, 'CACHE_UNAVAILABLE', 'Price filtering is unavailable right now', error);
   }
 }
 

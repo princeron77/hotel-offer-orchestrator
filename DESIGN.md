@@ -21,7 +21,9 @@ a 503: an empty list would wrongly say "no hotels in this city".
 
 **When the cache is used.** `GET /api/hotels?city=` always runs the workflow (fresh prices, and it
 refreshes the cache). A price-filtered request reads Redis and only runs the workflow on a miss.
-The TTL (5 minutes by default) bounds how stale a filtered answer can be. Prices from the mock
+The TTL (5 minutes by default) bounds how stale a filtered answer can be. A partial result
+(one supplier failed) is kept for only 30 seconds, so the missing hotels return soon after the
+supplier recovers. Prices from the mock
 suppliers never change, so this is a trade-off to tune with real data.
 
 ## Why it is built this way
