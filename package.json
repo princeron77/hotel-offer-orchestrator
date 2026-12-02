@@ -1,0 +1,36 @@
+{
+  "name": "hotel-offer-orchestrator",
+  "version": "1.0.0",
+  "description": "Aggregates hotel offers from two suppliers with Temporal, keeps the cheapest per hotel, and filters by price inside Redis.",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start:api": "node dist/src/main.api.js",
+    "start:worker": "node dist/src/main.worker.js",
+    "test": "node --test --test-concurrency=1 --test-reporter=spec \"dist/test/unit/**/*.test.js\" \"dist/test/integration/**/*.test.js\"",
+    "test:unit": "node --test --test-reporter=spec \"dist/test/unit/**/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 --test-reporter=spec \"dist/test/e2e/**/*.test.js\"",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@temporalio/activity": "^1.27.0",
+    "@temporalio/client": "^1.27.0",
+    "@temporalio/worker": "^1.27.0",
+    "@temporalio/workflow": "^1.27.0",
+    "express": "^5.3.0",
+    "ioredis": "^6.1.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "typescript": "^5.9.3"
+  }
+}
