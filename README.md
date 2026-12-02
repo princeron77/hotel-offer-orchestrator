@@ -1,111 +1,68 @@
 # Hotel Offer Orchestrator
 
-Aggregates hotel offers from two suppliers, keeps the cheapest offer per hotel, and filters the
-result by price inside Redis. **Temporal** orchestrates the supplier calls; **Express** serves the
-API; **Redis** stores the de-duplicated list; everything runs with **Docker Compose**.
+Aggregates hotel offers from two mock suppliers, de-duplicates hotels by name, keeps the
+best-priced offer for each, and filters the result by price range inside Redis. The supplier
+calls and the comparison are orchestrated by **Temporal**.
 
-```bash
-docker compose up --build
-curl "http://localhost:3000/api/hotels?city=delhi"
-```
+**Stack:** Node.js 24, TypeScript, Express 5, Temporal (TypeScript SDK), Redis, Docker Compose.
 
-| Brief requirement | Where |
+Architecture, data model and design decisions: **[DESIGN.md](DESIGN.md)**.
+
+## Requirements covered
+
+| Requirement | Implementation |
 |---|---|
-| Two mock supplier APIs with overlapping hotels | `GET /supplierA/hotels`, `GET /supplierB/hotels` ([data](src/suppliers/data.ts)) |
-| Call both suppliers in parallel, with Temporal | [`hotelOffersWorkflow`](src/temporal/workflows.ts) |
-| De-duplicate by name, keep the cheaper offer | [`selectBestOffers`](src/domain/hotel.ts) |
+| Two mock supplier APIs with overlapping hotel names | `GET /supplierA/hotels`, `GET /supplierB/hotels` ([data](src/suppliers/data.ts)) |
+| Temporal: call both suppliers in parallel | [`hotelOffersWorkflow`](src/temporal/workflows.ts) |
+| De-duplicate by name; the cheaper offer wins; single-supplier hotels kept | [`selectBestOffers`](src/domain/hotel.ts) |
 | `GET /api/hotels?city=delhi` | [hotels router](src/api/hotels.router.ts) |
-| Save the list in Redis, filter by price **inside Redis** | [Redis store](src/cache/hotel-cache.ts): sorted set + Lua script |
-| `GET /api/hotels?city=delhi&minPrice=&maxPrice=` | same router |
-| Containerised with Docker (build and run) | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml), [Build and deploy](#build-and-deploy-with-docker) |
-| Postman collection (overlaps, no results, supplier down) | [postman/](postman/hotel-offer-orchestrator.postman_collection.json) |
+| Save the de-duplicated list in Redis | `cacheOffers` activity → [Redis store](src/cache/hotel-cache.ts) |
+| `GET /api/hotels?city=delhi&minPrice=&maxPrice=`, filtering inside Redis | sorted set + Lua script ([Redis store](src/cache/hotel-cache.ts)) |
+| Containerised with Docker | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml) |
+| Postman collection: overlaps, no results, supplier down | [postman/](postman/hotel-offer-orchestrator.postman_collection.json) |
 | Bonus: `/health` with the health of both suppliers | [health router](src/api/health.router.ts) |
 | Bonus: logging and error handling in activities and workflows | [activities](src/temporal/activities.ts), [workflow](src/temporal/workflows.ts) |
 
-## Architecture
+## Quick start
 
-```mermaid
-flowchart LR
-    C[Client / Postman] -->|GET /api/hotels| API
-    subgraph API[API container - Express]
-        H[hotels router]
-        S[mock Supplier A and B]
-        HL[/health/]
-    end
-    H -->|start workflow, wait for result| T[(Temporal server)]
-    T -->|task queue hotel-offers| W[Worker x2]
-    W -->|fetchSupplierHotels A and B, in parallel| S
-    W -->|cacheOffers| R[(Redis)]
-    H -->|price filter: Lua ZRANGE BYSCORE| R
-```
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant A as API
-    participant T as Temporal
-    participant W as Worker
-    participant S as Suppliers A and B
-    participant R as Redis
-    C->>A: GET /api/hotels?city=delhi
-    A->>T: start hotelOffersWorkflow (id hotel-offers:delhi)
-    T->>W: workflow task
-    par Supplier A
-        W->>S: GET /supplierA/hotels?city=delhi
-    and Supplier B
-        W->>S: GET /supplierB/hotels?city=delhi
-    end
-    W->>W: de-duplicate by name, keep the cheaper offer
-    W->>R: MULTI: sorted set (score = price) + hash + meta, one expiry
-    W-->>A: offers
-    A-->>C: 200 [ { name, price, supplier, commissionPct } ]
-    C->>A: GET /api/hotels?city=delhi&minPrice=5000&maxPrice=9000
-    A->>R: Lua: ZRANGE BYSCORE + HMGET (one atomic call)
-    A-->>C: 200 (X-Data-Source: cache)
-```
-
-## Run it
-
-Requires Docker (Docker Desktop on macOS/Windows).
+Requires Docker (Docker Desktop on macOS and Windows).
 
 ```bash
 docker compose up --build
 ```
 
-This starts:
-
-| Service | What | Port |
+| Service | Role | Address |
 |---|---|---|
-| `redis` | Redis 7.4 | internal only |
-| `temporal` | Temporal dev server, with the Web UI | UI on **http://localhost:8233** |
-| `api` | Express API + the two mock suppliers | **http://localhost:3000** |
-| `worker` ×2 | Temporal workers (run the workflow and activities) | – |
+| `api` | Express API and the two mock suppliers | http://localhost:3000 |
+| `worker` ×2 | Temporal workers: run the workflow and its activities | – |
+| `temporal` | Temporal server (dev mode) with its Web UI | http://localhost:8233 |
+| `redis` | Stores the de-duplicated list per city | internal |
 
-Every service waits for what it needs to be **healthy** before it starts (Redis → Temporal →
-API → workers). Check with `docker compose ps`, then:
+Each service starts only once the services it depends on are healthy. Then:
 
 ```bash
 curl http://localhost:3000/health
 curl "http://localhost:3000/api/hotels?city=delhi"
+curl "http://localhost:3000/api/hotels?city=delhi&minPrice=5000&maxPrice=9000"
 ```
 
-Stop everything with `docker compose down`.
-
-### Health checks
-
-| What | Check | Used by |
-|---|---|---|
-| Redis | `redis-cli ping` | Docker healthcheck |
-| Temporal | `temporal operator cluster health` | Docker healthcheck |
-| API process | `GET /health/live` | Docker healthcheck (restarts the API if it hangs) |
-| Suppliers A and B, Redis, Temporal | `GET /health` | you, a load balancer or monitoring; see [below](#get-health) |
+Every search is visible as a workflow run in the Temporal UI at http://localhost:8233.
+Stop with `docker compose down`.
 
 ## API
 
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/hotels?city={city}` | best offer per hotel, live from both suppliers |
+| GET | `/api/hotels?city={city}&minPrice={min}&maxPrice={max}` | the same list, filtered by price in Redis |
+| GET | `/supplierA/hotels`, `/supplierB/hotels` | mock suppliers (optional `?city=`) |
+| GET | `/health` | health of both suppliers, Redis and Temporal |
+| PUT | `/admin/suppliers/{A\|B}` | switch a mock supplier down or up (to simulate an outage) |
+
 ### `GET /api/hotels?city={city}`
 
-Runs the workflow: calls both suppliers in parallel, de-duplicates hotels by name, keeps the
-cheaper offer, saves the list in Redis, returns it sorted by price.
+Runs the workflow: both suppliers are called in parallel, hotels are de-duplicated by name, the
+cheaper offer is kept, and the list is saved in Redis and returned sorted by price.
 
 ```bash
 curl "http://localhost:3000/api/hotels?city=delhi"
@@ -121,48 +78,59 @@ curl "http://localhost:3000/api/hotels?city=delhi"
   { "name": "The Leela", "price": 10950, "supplier": "Supplier B", "commissionPct": 12 }
 ]
 ```
-12 supplier listings become 7 hotels. Holtin: B is cheaper. Radison: A is cheaper. Taj Palace:
-same price, B pays more commission. Lemon Tree is only at A, Hyatt Regency only at B.
+
+The suppliers return 12 Delhi listings between them; after de-duplication there are 7 hotels.
+For Holtin, Supplier B is cheaper; for Radison, Supplier A. Taj Palace has the same price at
+both, and the higher commission wins. Lemon Tree is only at A and Hyatt Regency only at B.
+
+A city with no hotels returns `200 []`.
 
 ### `GET /api/hotels?city={city}&minPrice={min}&maxPrice={max}`
 
-Filters the saved list **inside Redis**. Either bound can be omitted; both are inclusive. If the
-city is not cached yet (or the entry expired), the workflow runs first, then the filter runs in
-Redis.
+Filters the saved list **inside Redis**. Either bound may be omitted; both are inclusive. If the
+city has not been searched yet, or its cached list has expired, the workflow runs first and the
+filter then runs in Redis.
 
 ```bash
-curl -i "http://localhost:3000/api/hotels?city=delhi&minPrice=5000&maxPrice=9000"
-```
-```
-X-Data-Source: cache
-[{"name":"Holtin","price":5340,...},{"name":"Radison","price":5900,...},{"name":"Hyatt Regency","price":8700,...}]
+curl "http://localhost:3000/api/hotels?city=delhi&minPrice=5000&maxPrice=9000"
+# Holtin 5340, Radison 5900, Hyatt Regency 8700
 ```
 
-**Response headers.** The body is always exactly the brief's array, so extra context is in headers:
+### Response headers
 
-| Header | Meaning |
+The response body is always exactly the array above. Extra information is in headers:
+
+| Header | Value |
 |---|---|
-| `X-Data-Source` | `live` (the workflow just ran) or `cache` (answered from Redis) |
-| `X-Failed-Suppliers` | present only when a supplier failed, e.g. `Supplier B`; its hotels are missing |
-| `X-Request-Id` | the request's id (yours if you sent one), also in every log line |
+| `X-Data-Source` | `live` (the workflow ran) or `cache` (answered from Redis) |
+| `X-Failed-Suppliers` | only when a supplier failed, e.g. `Supplier B`; its hotels are missing from the list |
+| `X-Request-Id` | id of the request, also present in every log line |
 
-**Errors** are JSON `{ "error": CODE, "message": "...", "requestId": "..." }`:
+### Errors
+
+Errors are JSON: `{ "error": "CODE", "message": "...", "requestId": "..." }`.
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `INVALID_QUERY` | missing or invalid `city`; price not a non-negative number; `minPrice > maxPrice`; a parameter repeated |
+| 400 | `INVALID_QUERY` | `city` missing or invalid; a price that is not a non-negative number; `minPrice` > `maxPrice` |
 | 503 | `SUPPLIERS_UNAVAILABLE` | both suppliers failed after retries |
-| 503 | `CACHE_UNAVAILABLE` | a price filter was asked for but Redis is unavailable |
+| 503 | `CACHE_UNAVAILABLE` | a price filter was requested but Redis is unavailable |
 | 503 | `ORCHESTRATOR_UNAVAILABLE` | Temporal is unreachable |
-| 504 | `SEARCH_TIMEOUT` | the search did not finish within `SEARCH_TIMEOUT_MS` (e.g. no worker running) |
+| 504 | `SEARCH_TIMEOUT` | the search did not finish within 15 s |
 
-A city with no hotels is not an error: `200 []`.
+If one supplier fails, the request still succeeds with the other supplier's hotels, and
+`X-Failed-Suppliers` names the missing one.
 
-### Mock suppliers: `GET /supplierA/hotels`, `GET /supplierB/hotels`
+### Mock suppliers
 
-Static JSON arrays in the brief's format (`hotelId, name, price, city, commissionPct`), optionally
-filtered with `?city=`. Cities: `delhi` and `mumbai` (both suppliers, overlapping), `bangalore`
-(A only), `goa` (B only).
+`GET /supplierA/hotels` and `GET /supplierB/hotels` return static JSON arrays in the brief's format:
+
+```json
+[{ "hotelId": "a1", "name": "Holtin", "price": 6000, "city": "delhi", "commissionPct": 10 }]
+```
+
+Cities: `delhi` and `mumbai` (both suppliers, with overlapping names), `bangalore` (only A),
+`goa` (only B). Any other city returns `[]`.
 
 ### `GET /health`
 
@@ -180,172 +148,124 @@ filtered with `?city=`. Cities: `delhi` and `mumbai` (both suppliers, overlappin
   "checkedAt": "2026-12-02T09:00:00.000Z"
 }
 ```
-Each supplier is probed through its real HTTP endpoint, with a 1.5 s timeout. `ok` and
-`degraded` (one supplier down) answer 200; `down` (both suppliers, Redis or Temporal down)
-answers 503. `GET /health/live` only says the process is up; Docker's healthcheck uses it, so a
-supplier outage never restarts the API.
+
+Each supplier is checked through its HTTP endpoint (1.5 s timeout), together with Redis and
+Temporal.
+
+| `status` | Meaning | HTTP |
+|---|---|---|
+| `ok` | everything up | 200 |
+| `degraded` | one supplier down; searches still work | 200 |
+| `down` | both suppliers, Redis or Temporal down | 503 |
+
+`GET /health/live` only reports that the process is running; the Docker healthcheck uses it.
 
 ### Simulating a supplier outage
 
 ```bash
 curl -X PUT localhost:3000/admin/suppliers/B -H 'content-type: application/json' -d '{"status":"down"}'
-curl -i "localhost:3000/api/hotels?city=delhi"     # Supplier A's hotels, X-Failed-Suppliers: Supplier B
-curl -X PUT localhost:3000/admin/suppliers/A -H 'content-type: application/json' -d '{"status":"down"}'
-curl -i "localhost:3000/api/hotels?city=delhi"     # 503 SUPPLIERS_UNAVAILABLE
-curl -X DELETE localhost:3000/admin/suppliers      # both back up
+curl -i "localhost:3000/api/hotels?city=delhi"    # Supplier A's hotels + X-Failed-Suppliers: Supplier B
+curl -X PUT localhost:3000/admin/suppliers/B -H 'content-type: application/json' -d '{"status":"up"}'
 ```
-`{"status":"up","latencyMs":3000}` makes a supplier slow instead (it then times out after 2 s).
-The switch is stored in Redis, so every API instance sees it. Disable it with
-`ENABLE_SUPPLIER_SIMULATION=false`.
+
+Set `ENABLE_SUPPLIER_SIMULATION=false` to disable this endpoint.
 
 ## Postman
 
 Import [`postman/hotel-offer-orchestrator.postman_collection.json`](postman/hotel-offer-orchestrator.postman_collection.json)
-and run the collection (Runner) in order. `baseUrl` defaults to `http://localhost:3000`.
+and run the collection in order (Collection Runner). The `baseUrl` variable defaults to
+`http://localhost:3000`.
 
 | Folder | Requests |
 |---|---|
-| 1. Health | both suppliers and the dependencies up |
-| 2. Mock suppliers | Supplier A and B for delhi |
-| 3. Hotels | delhi with overlaps (checks each winner), price range, max only, mumbai, **city with no results**, two validation errors |
-| 4. Supplier outage (optional) | **Supplier B down** → degraded health and A-only results, both down → 503, restore |
+| 1. Health | both suppliers and the dependencies are up |
+| 2. Mock suppliers | Supplier A and Supplier B for Delhi |
+| 3. Hotels | **Delhi with overlaps** (checks each winner), price range, max price only, Mumbai, **city with no results**, two validation errors |
+| 4. Supplier outage (optional) | **Supplier B down** (degraded health, Supplier A's hotels only), both down (503), both back up |
 
-17 requests, 46 assertions.
-
-## How it works
-
-**Workflow** ([`workflows.ts`](src/temporal/workflows.ts)). One activity per supplier, started
-together and awaited with `Promise.allSettled`, so one failure never cancels the other call.
-
-- Supplier calls: 5 s per attempt (the HTTP call itself times out at 2 s), up to **3 attempts**
-  with backoff 200 ms → 400 ms.
-- 5xx, 429, network errors and timeouts are retried. 4xx and unusable payloads are not: asking
-  again would give the same answer.
-- If a supplier still fails, the workflow continues with the other one and records the failure.
-  If both fail, the workflow fails with `AllSuppliersUnavailable` → 503.
-- The cache write is an activity too. If it fails, the offers are still returned (and the failure
-  is logged), because the user's answer should not depend on the cache.
-- Workflow code has no I/O, clock or randomness, so Temporal can replay it after a worker restart.
-
-**De-duplication** ([`hotel.ts`](src/domain/hotel.ts)). Hotels match by name, ignoring case and
-extra spaces (`"Taj Palace "` = `"taj palace"`). The cheaper offer wins. On the same price the
-higher commission wins: the customer pays the same, and we earn more. If that is equal too, the
-supplier name decides, so the result never depends on which supplier answered first.
-
-**Redis** ([`hotel-cache.ts`](src/cache/hotel-cache.ts)). Per city:
-
-| Key | Type | Content |
-|---|---|---|
-| `hotels:{delhi}:prices` | sorted set | member = hotel key, score = price |
-| `hotels:{delhi}:offers` | hash | hotel key → offer JSON |
-| `hotels:{delhi}:meta` | string | when it was fetched, which suppliers failed |
-
-- Written in one `MULTI` with **one absolute expiry** for all three keys: 5 minutes by default,
-  30 seconds when a supplier was missing, so its hotels come back soon after it recovers.
-- The price filter is **one Lua script**: `ZRANGE … BYSCORE` then `HMGET`, in a single atomic
-  round trip, already sorted by price.
-- The `meta` key tells "not cached" (run the workflow) apart from "cached, nothing in range" (`[]`).
-- The `{city}` hash tag keeps a city's keys in one slot, which a multi-key script needs on Redis
-  Cluster.
-
-**Concurrency.** The workflow ID is per city (`hotel-offers:delhi`) with the `USE_EXISTING`
-conflict policy, so concurrent searches for the same city join the run in progress instead of
-calling the suppliers again.
-
-**Logging.** JSON logs (pino) from the API and the worker. Every API line has the request id.
-Workflow and activity logs go through Temporal's logger, so they carry the workflow id, run id
-and attempt number. Each run is also visible in the Temporal UI at http://localhost:8233.
-
-More on the choices and trade-offs: [DESIGN.md](DESIGN.md).
+18 requests, each with test assertions.
 
 ## Tests
 
-| Suite | Needs | What |
-|---|---|---|
-| `test/unit` | nothing | de-duplication rules (tie-breaks, spelling, Unicode, order), supplier payload validation |
-| `test/integration` | Redis | Redis store (range, open bounds, miss vs empty, expiry, 1,200 hotels), mock suppliers, activities (retryable vs non-retryable failures, timeouts), HTTP API (validation, cache hit and miss, headers, health, admin) |
-| `test/e2e` | the Compose stack | the real workflow on the real Temporal server with fake activities (parallel calls, retries, one or both suppliers down, cache down), and the whole system over HTTP |
-
 ```bash
-docker compose run --rm --build test           # all tests; starts the stack it needs first
-npm ci && npm run build && npm test             # unit + integration only, needs a Redis on localhost:6379
+docker compose run --rm --build test
 ```
 
-The `test` service is in the `test` profile, so `docker compose up` never starts it. Don't run
-the tests and the Postman outage folder at the same time: both switch the mock suppliers down
-and up.
+This runs all tests inside Docker. It starts the stack first if needed.
+
+| Suite | What it covers |
+|---|---|
+| `test/unit` | de-duplication and tie-break rules, name normalisation, supplier payload validation, workflow ids |
+| `test/integration` (Redis) | Redis store and price filter, mock suppliers, activities (retryable and non-retryable failures, timeouts), HTTP API (validation, cache hit and miss, headers, health, errors) |
+| `test/e2e` (whole stack) | the workflow on the real Temporal server (parallel calls, retries, one or both suppliers down, cache failure) and the system end to end over HTTP |
+
+Without Docker, unit and integration tests run with `npm ci && npm run build && npm test`; they
+need a Redis on `localhost:6379`.
 
 ## Configuration
 
-| Variable | Default | |
+Environment variables; Docker Compose sets them for you.
+
+| Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `3000` | API port |
-| `REDIS_URL` | `redis://localhost:6379` | |
-| `TEMPORAL_ADDRESS` | `localhost:7233` | |
-| `TEMPORAL_NAMESPACE` | `default` | |
-| `TEMPORAL_TASK_QUEUE` | `hotel-offers` | |
-| `SUPPLIER_BASE_URL` | `http://localhost:3000` | where the worker and `/health` reach the suppliers |
-| `SUPPLIER_TIMEOUT_MS` | `2000` | per supplier HTTP call |
+| `REDIS_URL` | `redis://localhost:6379` | Redis connection |
+| `TEMPORAL_ADDRESS` | `localhost:7233` | Temporal server |
+| `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
+| `TEMPORAL_TASK_QUEUE` | `hotel-offers` | task queue shared by the API and the workers |
+| `SUPPLIER_BASE_URL` | `http://localhost:3000` | where the workers and `/health` reach the suppliers |
+| `SUPPLIER_TIMEOUT_MS` | `2000` | timeout of one supplier call |
 | `CACHE_TTL_SECONDS` | `300` | how long a city's list stays in Redis |
-| `SEARCH_TIMEOUT_MS` | `15000` | upper bound for one search |
-| `ENABLE_SUPPLIER_SIMULATION` | `true` | the `/admin/suppliers` outage switch |
-| `LOG_LEVEL` | `info` | |
+| `SEARCH_TIMEOUT_MS` | `15000` | maximum duration of one search |
+| `ENABLE_SUPPLIER_SIMULATION` | `true` | enables `PUT /admin/suppliers/{A\|B}` |
+| `LOG_LEVEL` | `info` | log level |
 
 ## Build and deploy with Docker
 
-Everything ships as Docker images: one application image (it runs the API or the worker) plus the
-public Redis and Temporal images. Docker Compose builds and runs the whole system:
+The application is one Docker image that runs either the API or the worker. Redis and Temporal
+use their official images.
 
 ```bash
-docker compose build                          # build the application image
-docker compose up -d                          # run the system in the background
-docker compose ps                             # api should be "healthy"
+docker compose build          # build the application image
+docker compose up -d          # start Redis, Temporal, the API and two workers in the background
+docker compose ps             # every service should be running; api, redis and temporal "healthy"
 curl http://localhost:3000/health
-docker compose down                           # stop
+docker compose logs -f api worker
+docker compose down           # stop
 ```
 
-To build and run the image on its own (pointing it at your own Redis and Temporal):
+**On a server:** any Linux machine with Docker. Clone the repository, run
+`docker compose up -d --build`, and open port 3000. To update: `git pull && docker compose up -d --build`.
+
+**Running the image on its own**, against an existing Redis and Temporal:
 
 ```bash
 docker build --target runtime -t hotel-offer-orchestrator .
-docker run -p 3000:3000 -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
-  hotel-offer-orchestrator                                         # API
-docker run -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
-  -e SUPPLIER_BASE_URL=http://<api-host>:3000 hotel-offer-orchestrator node dist/src/main.worker.js   # worker
+
+docker run -p 3000:3000 \
+  -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
+  hotel-offer-orchestrator                                    # API
+
+docker run \
+  -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
+  -e SUPPLIER_BASE_URL=http://<api-host>:3000 \
+  hotel-offer-orchestrator node dist/src/main.worker.js       # worker
 ```
-
-**On a server** (any Linux host with Docker: a VM on AWS, GCP, DigitalOcean…):
-
-```bash
-git clone https://github.com/princeron77/hotel-offer-orchestrator.git
-cd hotel-offer-orchestrator
-docker compose up -d --build                 # API, workers, Redis and Temporal
-curl http://<host>:3000/health
-```
-Open port 3000 in the firewall or security group. Logs: `docker compose logs -f api worker`.
-Update: `git pull && docker compose up -d --build`.
-
-**For production**, the same image runs the API (`node dist/src/main.api.js`) and the worker
-(`node dist/src/main.worker.js`), configured only through environment variables:
-
-- Temporal: Temporal Cloud or a self-hosted cluster with a persistent database, instead of the
-  in-memory dev server.
-- Redis: a managed Redis (ElastiCache, Memorystore). The key layout already works on Redis Cluster.
-- Run the API and the workers as separate services (ECS, Kubernetes) and scale them separately:
-  the API by request rate, the workers by task-queue backlog.
-- Set `ENABLE_SUPPLIER_SIMULATION=false` and point `SUPPLIER_BASE_URL` at the real suppliers.
 
 ## Project layout
 
 ```
 src/
-  domain/hotel.ts          best-offer selection (pure, used by the workflow)
-  suppliers/               mock supplier data, router, payload validation, outage switch
-  cache/hotel-cache.ts     Redis store: sorted set + hash, Lua price filter
-  temporal/                workflow, activities, shared names and types
-  search/hotel-search.ts   starts the workflow from the API, maps its failures to HTTP
-  api/                     Express app, routers, query validation, error handling
-  main.api.ts, main.worker.ts
-test/unit, test/integration, test/e2e
+  domain/hotel.ts          best-offer selection (pure; used by the workflow)
+  suppliers/               mock supplier data and routes, payload validation, outage switch
+  cache/hotel-cache.ts     Redis store: price-scored sorted set, Lua price filter
+  temporal/                workflow, activities, shared types
+  search/hotel-search.ts   starts the workflow from the API; maps failures to HTTP errors
+  api/                     Express app, routes, query validation, error handling
+  main.api.ts              API entry point
+  main.worker.ts           worker entry point
+test/                      unit, integration, e2e
 postman/                   Postman collection
+Dockerfile, docker-compose.yml
+DESIGN.md                  architecture, data model, decisions
 ```
