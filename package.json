@@ -27,6 +27,7 @@
     "pino-http": "^11.0.0"
   },
   "devDependencies": {
+    "@temporalio/testing": "^1.27.0",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
     "@types/supertest": "^7.2.1",
