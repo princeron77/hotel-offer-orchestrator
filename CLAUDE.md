@@ -23,5 +23,6 @@ supplier calls.
 
 ## Commands
 - `docker compose up --build` — the system (Redis, Temporal, API, 2 workers)
-- `docker compose run --rm --build test` / `docker compose run --rm postman` — tests / Postman collection
+- `docker compose run --rm --build test` — all tests
+- `docker compose --profile test up --build` — all tests, then the Postman collection (never in parallel)
 - `npm run build && npm test` — unit + integration (needs `REDIS_URL`)

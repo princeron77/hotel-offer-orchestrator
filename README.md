@@ -210,8 +210,9 @@ and run the collection (Runner) in order. `baseUrl` defaults to `http://localhos
 | 3. Hotels | delhi with overlaps (checks each winner), price range, max only, mumbai, **city with no results**, two validation errors |
 | 4. Supplier outage (optional) | **Supplier B down** → degraded health and A-only results, both down → 503, restore |
 
-17 requests, 46 assertions. To run it from the command line instead, with the stack up:
-`docker compose run --rm postman` (newman in a container, nothing to install).
+17 requests, 46 assertions. To run it from the command line instead (newman in a container,
+nothing to install): `docker compose --profile test up --build`, which runs the tests first and
+then the collection.
 
 ## How it works
 
@@ -268,12 +269,14 @@ More on the choices and trade-offs: [DESIGN.md](DESIGN.md).
 | `test/e2e` | the Compose stack | the real workflow on the real Temporal server with fake activities (parallel calls, retries, one or both suppliers down, cache down), and the whole system over HTTP |
 
 ```bash
-docker compose run --rm --build test           # everything; starts the stack it needs first
+docker compose run --rm --build test           # all tests; starts the stack it needs first
+docker compose --profile test up --build        # all tests, then the Postman collection
 npm ci && npm run build && npm test             # unit + integration only, needs a Redis on localhost:6379
 ```
 
 The `test` and `postman` services belong to the `test` profile, so `docker compose up` never
-starts them; they run only when you ask for them.
+starts them. They run one after the other, never together: both switch the mock suppliers
+down and up, and would see each other's outages.
 
 ## Configuration
 

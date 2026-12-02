@@ -81,14 +81,15 @@ services:
       worker: { condition: service_started }
     restart: "no"
 
-  # The Postman collection, run headless with newman:
-  #   docker compose run --rm postman
+  # The Postman collection, run headless with newman, after the tests:
+  #   docker compose --profile test up --build
+  # why after: both switch the mock suppliers down and up, which is shared state. Run side by
+  # side, one would see the other's outage.
   postman:
     profiles: ["test"]
     image: postman/newman:6-alpine
     command: ["run", "/etc/newman/hotel-offer-orchestrator.postman_collection.json", "--env-var", "baseUrl=http://api:3000"]
     volumes: ["./postman:/etc/newman:ro"]
     depends_on:
-      api: { condition: service_healthy }
-      worker: { condition: service_started }
+      test: { condition: service_completed_successfully }
     restart: "no"

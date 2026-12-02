@@ -75,7 +75,7 @@ describe('end to end (Docker Compose stack)', () => {
 
   it('GET /api/hotels?city=delhi returns the best offer per hotel', async () => {
     const res = await get('/api/hotels?city=delhi');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.headers.get('x-data-source'), 'live');
     assert.deepEqual(res.body, DELHI);
   });
@@ -92,27 +92,27 @@ describe('end to end (Docker Compose stack)', () => {
   it('filters by price range inside Redis', async () => {
     await get('/api/hotels?city=delhi');
     const res = await get('/api/hotels?city=delhi&minPrice=5000&maxPrice=9000');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.headers.get('x-data-source'), 'cache');
     assert.deepEqual(res.body, DELHI.filter((o) => o.price >= 5000 && o.price <= 9000));
   });
 
   it('a price filter on a cold cache runs the workflow first', async () => {
     const res = await get('/api/hotels?city=delhi&maxPrice=4100');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.headers.get('x-data-source'), 'live');
     assert.deepEqual(res.body.map((o) => o.name), ['Ibis Aerocity', 'Lemon Tree']);
   });
 
   it('a city with no hotels returns []', async () => {
     const res = await get('/api/hotels?city=atlantis');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body, []);
   });
 
   it('a city only one supplier serves returns that supplier\'s hotels', async () => {
     const res = await get('/api/hotels?city=goa');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.ok(res.body.length > 0);
     assert.ok(res.body.every((o) => o.supplier === 'Supplier B'));
     assert.equal(res.headers.get('x-failed-suppliers'), null);
@@ -121,12 +121,12 @@ describe('end to end (Docker Compose stack)', () => {
   it('with Supplier B down, returns Supplier A\'s hotels and says so', async () => {
     await setSupplier('B', 'down');
     const res = await get('/api/hotels?city=delhi');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.headers.get('x-failed-suppliers'), 'Supplier B');
     assert.ok(res.body.length > 0);
     assert.ok(res.body.every((o) => o.supplier === 'Supplier A'));
     const health = await get<HealthBody>('/health');
-    assert.equal(health.status, 200);
+    assert.equal(health.status, 200, JSON.stringify(health.body));
     assert.equal(health.body.status, 'degraded');
     assert.equal(health.body.suppliers['Supplier B'].status, 'down');
   });
@@ -135,21 +135,21 @@ describe('end to end (Docker Compose stack)', () => {
     await setSupplier('A', 'down');
     await setSupplier('B', 'down');
     const res = await get<ErrorBody>('/api/hotels?city=delhi');
-    assert.equal(res.status, 503);
+    assert.equal(res.status, 503, JSON.stringify(res.body));
     assert.equal(res.body.error, 'SUPPLIERS_UNAVAILABLE');
   });
 
   it('concurrent searches for one city all get the same answer', async () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => get('/api/hotels?city=delhi')));
     for (const res of results) {
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
       assert.deepEqual(res.body, DELHI);
     }
   });
 
   it('GET /health reports both suppliers and the dependencies', async () => {
     const res = await get<HealthBody>('/health');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.status, 'ok');
     assert.deepEqual(Object.keys(res.body.suppliers), ['Supplier A', 'Supplier B']);
     assert.equal(res.body.dependencies.redis.status, 'up');
