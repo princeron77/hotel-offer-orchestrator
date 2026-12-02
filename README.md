@@ -210,9 +210,7 @@ and run the collection (Runner) in order. `baseUrl` defaults to `http://localhos
 | 3. Hotels | delhi with overlaps (checks each winner), price range, max only, mumbai, **city with no results**, two validation errors |
 | 4. Supplier outage (optional) | **Supplier B down** → degraded health and A-only results, both down → 503, restore |
 
-17 requests, 46 assertions. To run it from the command line instead (newman in a container,
-nothing to install): `docker compose --profile test up --build`, which runs the tests first and
-then the collection.
+17 requests, 46 assertions.
 
 ## How it works
 
@@ -270,13 +268,12 @@ More on the choices and trade-offs: [DESIGN.md](DESIGN.md).
 
 ```bash
 docker compose run --rm --build test           # all tests; starts the stack it needs first
-docker compose --profile test up --build        # all tests, then the Postman collection
 npm ci && npm run build && npm test             # unit + integration only, needs a Redis on localhost:6379
 ```
 
-The `test` and `postman` services belong to the `test` profile, so `docker compose up` never
-starts them. They run one after the other, never together: both switch the mock suppliers
-down and up, and would see each other's outages.
+The `test` service is in the `test` profile, so `docker compose up` never starts it. Don't run
+the tests and the Postman outage folder at the same time: both switch the mock suppliers down
+and up.
 
 ## Configuration
 
