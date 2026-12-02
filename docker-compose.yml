@@ -1,0 +1,83 @@
+name: hotel-offer-orchestrator
+
+# Shared by the API and the worker.
+x-app-env: &app-env
+  REDIS_URL: redis://redis:6379
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_TASK_QUEUE: hotel-offers
+  # The mock suppliers are served by the API; the worker (and /health) call them over HTTP.
+  SUPPLIER_BASE_URL: http://api:3000
+  SUPPLIER_TIMEOUT_MS: "2000"
+  CACHE_TTL_SECONDS: "300"
+  LOG_LEVEL: info
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Temporal dev server: in-memory, single binary, Web UI on http://localhost:8233.
+  temporal:
+    image: temporalio/temporal:1.9.1
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--log-level", "warn"]
+    ports: ["7233:7233", "8233:8233"]
+
+  api:
+    build: { context: ., target: runtime }
+    image: hotel-offer-orchestrator:local
+    environment:
+      <<: *app-env
+      PORT: "3000"
+    ports: ["3000:3000"]
+    depends_on:
+      redis: { condition: service_healthy }
+      temporal: { condition: service_started }
+    healthcheck:
+      # /health/live, not /health: a supplier outage must not make Docker restart the API.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., target: runtime }
+    image: hotel-offer-orchestrator:local
+    command: ["node", "dist/src/main.worker.js"]
+    environment: *app-env
+    depends_on:
+      redis: { condition: service_healthy }
+      temporal: { condition: service_started }
+      api: { condition: service_healthy }
+    # why: two workers, to show the work is shared through the task queue, not pinned to one process.
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+
+  # Runs unit, integration and end-to-end tests once against the running stack, then exits.
+  # Exit code: docker compose run --rm --build test
+  test:
+    build: { context: ., target: test }
+    environment:
+      TEST_REDIS_URL: redis://redis:6379/15
+      E2E_REDIS_URL: redis://redis:6379
+      E2E_BASE_URL: http://api:3000
+      TEMPORAL_ADDRESS: temporal:7233
+    depends_on:
+      api: { condition: service_healthy }
+      worker: { condition: service_started }
+    restart: "no"
+
+  # Runs the Postman collection with newman after the tests pass, so the collection is checked too.
+  postman:
+    image: postman/newman:6-alpine
+    command: ["run", "/etc/newman/hotel-offer-orchestrator.postman_collection.json", "--env-var", "baseUrl=http://api:3000"]
+    volumes: ["./postman:/etc/newman:ro"]
+    depends_on:
+      test: { condition: service_completed_successfully }
+    restart: "no"
