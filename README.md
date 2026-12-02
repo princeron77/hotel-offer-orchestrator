@@ -17,7 +17,7 @@ curl "http://localhost:3000/api/hotels?city=delhi"
 | `GET /api/hotels?city=delhi` | [hotels router](src/api/hotels.router.ts) |
 | Save the list in Redis, filter by price **inside Redis** | [Redis store](src/cache/hotel-cache.ts): sorted set + Lua script |
 | `GET /api/hotels?city=delhi&minPrice=&maxPrice=` | same router |
-| Docker | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml) |
+| Containerised with Docker (build and run) | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml), [Build and deploy](#build-and-deploy-with-docker) |
 | Postman collection (overlaps, no results, supplier down) | [postman/](postman/hotel-offer-orchestrator.postman_collection.json) |
 | Bonus: `/health` with the health of both suppliers | [health router](src/api/health.router.ts) |
 | Bonus: logging and error handling in activities and workflows | [activities](src/temporal/activities.ts), [workflow](src/temporal/workflows.ts) |
@@ -274,9 +274,30 @@ npm ci && npm run build && npm test             # unit + integration, needs Redi
 | `ENABLE_SUPPLIER_SIMULATION` | `true` | the `/admin/suppliers` outage switch |
 | `LOG_LEVEL` | `info` | |
 
-## Deployment
+## Build and deploy with Docker
 
-**Any Linux host with Docker** (a VM on AWS, GCP, DigitalOcean…):
+Everything ships as Docker images: one application image (it runs the API or the worker) plus the
+public Redis and Temporal images. Docker Compose builds and runs the whole system:
+
+```bash
+docker compose build                          # build the application image
+docker compose up -d redis temporal api worker   # run the system in the background
+docker compose ps                             # api should be "healthy"
+curl http://localhost:3000/health
+docker compose down                           # stop
+```
+
+To build and run the image on its own (pointing it at your own Redis and Temporal):
+
+```bash
+docker build --target runtime -t hotel-offer-orchestrator .
+docker run -p 3000:3000 -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
+  hotel-offer-orchestrator                                         # API
+docker run -e REDIS_URL=redis://<redis-host>:6379 -e TEMPORAL_ADDRESS=<temporal-host>:7233 \
+  -e SUPPLIER_BASE_URL=http://<api-host>:3000 hotel-offer-orchestrator node dist/src/main.worker.js   # worker
+```
+
+**On a server** (any Linux host with Docker: a VM on AWS, GCP, DigitalOcean…):
 
 ```bash
 git clone https://github.com/princeron77/hotel-offer-orchestrator.git
