@@ -2,25 +2,17 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
 /**
- * Runtime switch for the mock suppliers, so an outage can be demonstrated (Postman, tests)
- * without restarting anything. Kept in Redis so every API replica sees the same state.
+ * Switch to take a mock supplier down at runtime, for the brief's optional "simulate one
+ * supplier being down" case. Kept in Redis so every API instance sees the same state.
  */
-export interface SupplierMode {
-  status: 'up' | 'down';
-  /** Extra delay before the mock answers, to show timeouts. */
-  latencyMs: number;
-}
-
-const NORMAL_MODE: SupplierMode = { status: 'up', latencyMs: 0 };
-export const MAX_SIMULATED_LATENCY_MS = 30_000;
+export type SupplierStatus = 'up' | 'down';
 
 export interface SupplierSimulation {
-  get(code: string): Promise<SupplierMode>;
-  set(code: string, mode: SupplierMode): Promise<void>;
-  reset(): Promise<void>;
+  isDown(code: string): Promise<boolean>;
+  set(code: string, status: SupplierStatus): Promise<void>;
 }
 
-const KEY = 'supplier-simulation';
+const keyFor = (code: string) => `supplier-down:${code}`;
 
 export class RedisSupplierSimulation implements SupplierSimulation {
   constructor(
@@ -28,23 +20,19 @@ export class RedisSupplierSimulation implements SupplierSimulation {
     private readonly logger: Logger,
   ) {}
 
-  async get(code: string): Promise<SupplierMode> {
+  async isDown(code: string): Promise<boolean> {
     try {
-      const raw = await this.redis.hget(KEY, code);
-      return raw ? (JSON.parse(raw) as SupplierMode) : NORMAL_MODE;
+      return (await this.redis.exists(keyFor(code))) === 1;
     } catch (error) {
       // why: the switch is a demo aid; if Redis is down the mock behaves normally rather than
       // turning a cache outage into a supplier outage.
-      this.logger.warn({ err: error, supplier: code }, 'supplier simulation unavailable, assuming up');
-      return NORMAL_MODE;
+      this.logger.warn({ err: error, supplier: code }, 'supplier switch unavailable, assuming up');
+      return false;
     }
   }
 
-  async set(code: string, mode: SupplierMode): Promise<void> {
-    await this.redis.hset(KEY, code, JSON.stringify(mode));
-  }
-
-  async reset(): Promise<void> {
-    await this.redis.del(KEY);
+  async set(code: string, status: SupplierStatus): Promise<void> {
+    if (status === 'down') await this.redis.set(keyFor(code), '1');
+    else await this.redis.del(keyFor(code));
   }
 }

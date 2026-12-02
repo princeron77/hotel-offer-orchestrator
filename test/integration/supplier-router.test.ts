@@ -17,7 +17,10 @@ describe('mock supplier APIs', () => {
     simulation = new RedisSupplierSimulation(redis, silentLogger);
     app = express().use(supplierRouter(simulation));
   });
-  afterEach(() => simulation.reset());
+  afterEach(async () => {
+    await simulation.set('A', 'up');
+    await simulation.set('B', 'up');
+  });
   after(async () => {
     await redis.quit();
   });
@@ -51,18 +54,11 @@ describe('mock supplier APIs', () => {
   });
 
   it('answers 503 while switched down, and recovers when switched back up', async () => {
-    await simulation.set('B', { status: 'down', latencyMs: 0 });
+    await simulation.set('B', 'down');
     const down = await request(app).get('/supplierB/hotels?city=delhi').expect(503);
     assert.equal(down.body.error, 'SUPPLIER_UNAVAILABLE');
     await request(app).get('/supplierA/hotels?city=delhi').expect(200);
-    await simulation.set('B', { status: 'up', latencyMs: 0 });
+    await simulation.set('B', 'up');
     await request(app).get('/supplierB/hotels?city=delhi').expect(200);
-  });
-
-  it('adds the simulated latency', async () => {
-    await simulation.set('A', { status: 'up', latencyMs: 300 });
-    const started = Date.now();
-    await request(app).get('/supplierA/hotels?city=delhi').expect(200);
-    assert.ok(Date.now() - started >= 290);
   });
 });

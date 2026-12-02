@@ -30,7 +30,7 @@ export interface Config {
   cacheTtlSeconds: number;
   /** Upper bound on one search, from the API's point of view. */
   searchTimeoutMs: number;
-  /** Enables PUT /admin/suppliers/:code (outage simulation). Off in a real deployment. */
+  /** Enables PUT /admin/suppliers/:code (switch a mock supplier down). Off in a real deployment. */
   enableSupplierSimulation: boolean;
   logLevel: string;
 }

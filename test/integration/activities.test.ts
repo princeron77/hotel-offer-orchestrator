@@ -18,7 +18,7 @@ describe('activities', () => {
   let simulation: RedisSupplierSimulation;
   let server: Server;
   let baseUrl: string;
-  /** Lets a test replace a supplier endpoint's answer. */
+  /** Lets a test replace Supplier B's answer (an error, a bad payload, a slow reply). */
   let override: ((res: express.Response) => void) | null = null;
 
   before(async () => {
@@ -33,7 +33,7 @@ describe('activities', () => {
   });
   afterEach(async () => {
     override = null;
-    await simulation.reset();
+    await simulation.set('B', 'up');
   });
   after(async () => {
     server.close();
@@ -61,14 +61,14 @@ describe('activities', () => {
   });
 
   it('a 503 is a retryable SupplierUnavailable failure', async () => {
-    await simulation.set('B', { status: 'down', latencyMs: 0 });
+    await simulation.set('B', 'down');
     const failure = await failureOf(env().run(activities().fetchSupplierHotels, { supplier: 'Supplier B', city: 'delhi' }));
     assert.equal(failure.type, FailureType.SupplierUnavailable);
     assert.equal(failure.nonRetryable, false);
   });
 
   it('a slow supplier times out as a retryable failure', async () => {
-    await simulation.set('B', { status: 'up', latencyMs: 600 });
+    override = (res) => void setTimeout(() => res.json([]), 600);
     const failure = await failureOf(env().run(activities(200).fetchSupplierHotels, { supplier: 'Supplier B', city: 'delhi' }));
     assert.equal(failure.type, FailureType.SupplierUnavailable);
     assert.match(failure.message, /timed out after 200 ms/);

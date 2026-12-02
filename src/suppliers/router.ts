@@ -1,20 +1,17 @@
 import { Router } from 'express';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { SUPPLIER_CATALOG } from './catalog';
 import { SupplierSimulation } from './simulation';
 
 /**
  * The two mock supplier APIs: GET /supplierA/hotels and GET /supplierB/hotels.
  * They answer like a real supplier would: a JSON array, optionally filtered by ?city=, or a 503
- * when the simulation switch says the supplier is down.
+ * while the supplier is switched down.
  */
 export function supplierRouter(simulation: SupplierSimulation): Router {
   const router = Router();
   for (const supplier of SUPPLIER_CATALOG) {
     router.get(supplier.path, async (req, res) => {
-      const mode = await simulation.get(supplier.code);
-      if (mode.latencyMs > 0) await sleep(mode.latencyMs);
-      if (mode.status === 'down') {
+      if (await simulation.isDown(supplier.code)) {
         res.status(503).json({ error: 'SUPPLIER_UNAVAILABLE', message: `${supplier.name} is down (simulated)` });
         return;
       }

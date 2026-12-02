@@ -79,7 +79,10 @@ describe('HTTP API', () => {
     // Each run must start cold for the cities these tests use.
     await redis.del(...['delhi', 'mumbai', 'atlantis'].flatMap((c) => Object.values(RedisHotelStore.keys(c))));
   });
-  afterEach(() => simulation.reset());
+  afterEach(async () => {
+    await simulation.set('A', 'up');
+    await simulation.set('B', 'up');
+  });
   after(async () => {
     server.close();
     await redis.quit();
@@ -192,7 +195,7 @@ describe('HTTP API', () => {
     });
 
     it('is degraded (still 200) with one supplier down', async () => {
-      await simulation.set('B', { status: 'down', latencyMs: 0 });
+      await simulation.set('B', 'down');
       const res = await request(server).get('/health').expect(200);
       assert.equal(res.body.status, 'degraded');
       assert.equal(res.body.suppliers['Supplier B'].status, 'down');
@@ -200,8 +203,8 @@ describe('HTTP API', () => {
     });
 
     it('is down (503) with both suppliers down', async () => {
-      await simulation.set('A', { status: 'down', latencyMs: 0 });
-      await simulation.set('B', { status: 'down', latencyMs: 0 });
+      await simulation.set('A', 'down');
+      await simulation.set('B', 'down');
       const res = await request(server).get('/health').expect(503);
       assert.equal(res.body.status, 'down');
     });
@@ -210,13 +213,6 @@ describe('HTTP API', () => {
       temporalUp = false;
       const res = await request(server).get('/health').expect(503);
       assert.equal(res.body.dependencies.temporal.status, 'down');
-    });
-
-    it('reports a slow supplier as down after the probe timeout', async () => {
-      await simulation.set('A', { status: 'up', latencyMs: 1500 });
-      const res = await request(server).get('/health').expect(200);
-      assert.equal(res.body.status, 'degraded');
-      assert.match(res.body.suppliers['Supplier A'].error, /no answer within|aborted/);
     });
 
     it('GET /health/live does not depend on anything', async () => {
@@ -229,10 +225,10 @@ describe('HTTP API', () => {
     it('PUT /admin/suppliers/:code validates its input', async () => {
       await request(server).put('/admin/suppliers/C').send({ status: 'down' }).expect(404);
       await request(server).put('/admin/suppliers/B').send({ status: 'sideways' }).expect(400);
-      await request(server).put('/admin/suppliers/B').send({ status: 'down', latencyMs: -1 }).expect(400);
+      await request(server).put('/admin/suppliers/B').expect(400);
       await request(server).put('/admin/suppliers/B').set('content-type', 'application/json').send('{bad').expect(400);
       const res = await request(server).put('/admin/suppliers/b').send({ status: 'down' }).expect(200);
-      assert.deepEqual(res.body, { supplier: 'Supplier B', code: 'B', status: 'down', latencyMs: 0 });
+      assert.deepEqual(res.body, { supplier: 'Supplier B', status: 'down' });
     });
 
     it('answers 413 PAYLOAD_TOO_LARGE for an oversized body, not 500', async () => {

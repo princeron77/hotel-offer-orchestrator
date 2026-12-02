@@ -429,7 +429,7 @@
     },
     {
       "name": "4. Supplier outage (optional)",
-      "description": "Simulates suppliers going down at runtime. Run the folder in order; the last request restores both suppliers.",
+      "description": "Simulates suppliers going down at runtime with PUT /admin/suppliers/:code. Run the folder in order; the last requests bring both suppliers back up.",
       "item": [
         {
           "name": "Take Supplier B down",
@@ -614,30 +614,80 @@
           }
         },
         {
-          "name": "Restore both suppliers",
+          "name": "Bring Supplier A back up",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('A is up', () => pm.expect(pm.response.json().status).to.eql('up'));"
                 ]
               }
             }
           ],
           "request": {
-            "method": "DELETE",
-            "header": [],
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/admin/suppliers",
+              "raw": "{{baseUrl}}/admin/suppliers/A",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "admin",
-                "suppliers"
+                "suppliers",
+                "A"
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"up\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Bring Supplier B back up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('B is up', () => pm.expect(pm.response.json().status).to.eql('up'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/suppliers/B",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "suppliers",
+                "B"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"up\"\n}"
             }
           }
         },

@@ -65,11 +65,13 @@ describe('end to end (Docker Compose stack)', () => {
     }
   });
   beforeEach(async () => {
-    await fetch(`${BASE}/admin/suppliers`, { method: 'DELETE' });
+    await setSupplier('A', 'up');
+    await setSupplier('B', 'up');
     await redis.del(...['delhi', 'goa'].flatMap((c) => Object.values(RedisHotelStore.keys(c))));
   });
   after(async () => {
-    await fetch(`${BASE}/admin/suppliers`, { method: 'DELETE' });
+    await setSupplier('A', 'up');
+    await setSupplier('B', 'up');
     await redis.quit();
   });
 
