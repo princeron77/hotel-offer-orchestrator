@@ -192,6 +192,20 @@
           "name": "Delhi - price range 5000 to 9000",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// why: this request checks that the filter is answered from the Redis cache. A live search first",
+                  "// makes that true whatever ran before it: on a fresh stack the cache is empty, and right after the",
+                  "// outage folder it holds a partial (Supplier A only) list for 30 s. The live search rewrites it.",
+                  "pm.sendRequest(pm.variables.replaceIn('{{baseUrl}}/api/hotels?city=delhi'), (error, response) => {",
+                  "  if (error || response.code !== 200) throw new Error(`warm-up search failed: ${error || response.code}`);",
+                  "});"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -239,7 +253,7 @@
                 }
               ]
             },
-            "description": "Filters the cached, de-duplicated list inside Redis (sorted set + Lua)."
+            "description": "Filters the cached, de-duplicated list inside Redis (sorted set + Lua). A pre-request script runs the live Delhi search first, so the list in Redis is complete and fresh whatever ran before."
           }
         },
         {
@@ -717,6 +731,44 @@
                 "health"
               ]
             }
+          }
+        },
+        {
+          "name": "Delhi - both suppliers back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('all 7 hotels are back', () => pm.expect(pm.response.json().length).to.eql(7));",
+                  "pm.test('no failed suppliers', () => pm.expect(pm.response.headers.has('X-Failed-Suppliers')).to.be.false);",
+                  "pm.test('Holtin is Supplier B again', () => pm.expect(pm.response.json().find((o) => o.name === 'Holtin').supplier).to.eql('Supplier B'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                }
+              ]
+            },
+            "description": "Both suppliers are back: the full list returns, and the live search replaces the partial list cached during the outage."
           }
         }
       ]
