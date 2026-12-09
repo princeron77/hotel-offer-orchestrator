@@ -181,9 +181,9 @@ and run the collection in order (Collection Runner). The `baseUrl` variable defa
 | 1. Health | both suppliers and the dependencies are up |
 | 2. Mock suppliers | Supplier A and Supplier B for Delhi |
 | 3. Hotels | **Delhi with overlaps** (checks each winner), price range, max price only, Mumbai, **city with no results**, two validation errors |
-| 4. Supplier outage (optional) | **Supplier B down** (degraded health, Supplier A's hotels only), both down (503), both back up |
+| 4. Supplier outage (optional) | **Supplier B down** (degraded health, Supplier A's hotels only), both down (503), both back up, full list again |
 
-18 requests, each with test assertions.
+19 requests, each with test assertions. The price-range request first runs the live Delhi search, so it passes in any order, also on its own.
 
 ## Tests
 

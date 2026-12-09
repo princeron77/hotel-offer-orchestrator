@@ -22,7 +22,7 @@ services:
 
   # Temporal dev server: in-memory, single binary, Web UI on http://localhost:8233.
   temporal:
-    image: temporalio/temporal:1.9.1
+    image: temporalio/temporal:1.10.2
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--log-level", "warn"]
     # Only the Web UI is published; the API and workers reach the gRPC port inside the network.
     ports: ["8233:8233"]
